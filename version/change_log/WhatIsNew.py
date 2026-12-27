@@ -77,9 +77,9 @@ class WhatIsNew(IChangeLog):
             rows.extend(self._generate_version_block(parsed_version))
 
         new_content = "\n".join(rows)
-        print(new_content)
 
         if not return_only:
+            print(new_content)
             self._prepend(new_content)
 
         return new_content
