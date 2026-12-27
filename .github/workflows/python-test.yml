@@ -2,7 +2,9 @@ name: Python tests
 
 on:
   push:
+    branches: ['**']  # release.yml calls this workflow for tags
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -25,6 +27,7 @@ jobs:
       - run: ./code-check.sh
 
   package:
+    if: github.ref_type != 'tag'  # release.yml builds the distributions for tags
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
