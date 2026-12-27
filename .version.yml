@@ -17,3 +17,5 @@ CHANGE_LOGS:
     'CHANGELOG.md':
         'generator': 'version.change_log.Debian'
         'types': ['fix', 'feat']
+        'arguments':
+            'project_name': 'version-plus'
