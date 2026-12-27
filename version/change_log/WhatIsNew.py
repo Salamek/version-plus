@@ -75,9 +75,9 @@ class WhatIsNew(IChangeLog):
             rows.extend(self._generate_version_block(parsed_version))
 
         new_content = '\n'.join(rows)
-        print(new_content)
 
         if not return_only:
+            print(new_content)
             dir_name = os.path.dirname(self.change_log_file)
             if dir_name:
                 os.makedirs(dir_name, exist_ok=True)
