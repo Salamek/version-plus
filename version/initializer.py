@@ -3,13 +3,13 @@
 import os
 import re
 from collections import Counter
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Dict, Iterable, Optional, Tuple
+from typing import Any, TypedDict
 
 import yaml
 
 from version.exception import ConfigurationError
-
 
 IGNORED_DIRECTORIES = {
     ".git",
@@ -26,30 +26,32 @@ IGNORED_DIRECTORIES = {
     "venv",
 }
 
-DETECTORS = {
+
+class Detector(TypedDict):
+    filenames: set[str]
+    regexp: str
+
+
+DETECTORS: dict[str, Detector] = {
     "python": {
         "filenames": {"__init__.py", "_version.py", "about.py", "version.py"},
-        "suffixes": None,
         "regexp": r"__version__\s*=\s*['\"](?P<version>[^'\"]+)['\"]",
     },
     "toml": {
         "filenames": {"pyproject.toml", "Cargo.toml"},
-        "suffixes": None,
-        "regexp": r"^version\s*=\s*['\"](?P<version>[^'\"]+)['\"]",
+        # A [project.scripts] entry can also be named "version".
+        "regexp": r"^version\s*=\s*['\"](?P<version>[vV]?\d[^'\"]*)['\"]",
     },
     "package-json": {
         "filenames": {"package.json"},
-        "suffixes": None,
         "regexp": r"['\"]version['\"]\s*:\s*['\"](?P<version>[^'\"]+)['\"]",
     },
     "setup-py": {
         "filenames": {"setup.py"},
-        "suffixes": None,
         "regexp": r"version\s*=\s*['\"](?P<version>[^'\"]+)['\"]",
     },
     "chart-yaml": {
         "filenames": {"Chart.yaml"},
-        "suffixes": None,
         "regexp": r"^version\s*:\s*['\"]?(?P<version>[^'\"\s]+)['\"]?",
     },
 }
@@ -57,31 +59,24 @@ DETECTORS = {
 
 def _candidate_files(project_dir: Path) -> Iterable[Path]:
     for root, directories, filenames in os.walk(project_dir):
-        directories[:] = [
-            directory for directory in directories
-            if directory not in IGNORED_DIRECTORIES and not directory.endswith(".egg-info")
-        ]
+        directories[:] = [directory for directory in directories if directory not in IGNORED_DIRECTORIES and not directory.endswith(".egg-info")]
         root_path = Path(root)
         for filename in filenames:
             yield root_path / filename
 
 
-def _detector_for(path: Path) -> Optional[Tuple[str, Dict[str, object]]]:
-    # setup.py needs its more specific expression before the general Python one.
-    detector_items = sorted(DETECTORS.items(), key=lambda item: item[0] == "python")
-    for name, detector in detector_items:
-        filenames = detector["filenames"]
-        suffixes = detector["suffixes"]
-        if (filenames and path.name in filenames) or (suffixes and path.suffix in suffixes):
+def _detector_for(path: Path) -> tuple[str, Detector] | None:
+    for name, detector in DETECTORS.items():
+        if path.name in detector["filenames"]:
             return name, detector
     return None
 
 
-def discover_version_files(project_dir: Path) -> Tuple[Dict[str, str], Dict[str, str]]:
+def discover_version_files(project_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
     """Return regexps and matching project-relative version files."""
-    regexps: Dict[str, str] = {}
-    version_files: Dict[str, str] = {}
-    found_versions: Dict[str, str] = {}
+    regexps: dict[str, str] = {}
+    version_files: dict[str, str] = {}
+    found_versions: dict[str, str] = {}
 
     for path in _candidate_files(project_dir):
         detected = _detector_for(path)
@@ -92,47 +87,40 @@ def discover_version_files(project_dir: Path) -> Tuple[Dict[str, str], Dict[str,
             contents = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        match = re.search(str(detector["regexp"]), contents, re.MULTILINE)
+        match = re.search(detector["regexp"], contents, re.MULTILINE)
         if not match:
             continue
 
         relative_path = path.relative_to(project_dir).as_posix()
-        regexps[name] = str(detector["regexp"])
+        regexps[name] = detector["regexp"]
         version_files[relative_path] = name
         found_versions[relative_path] = match.group("version")
 
     if not version_files:
-        raise ConfigurationError(
-            "No version strings found. Version+ currently detects pyproject.toml, "
-            "Cargo.toml, package.json, setup.py, Chart.yaml, and Python __version__ values."
-        )
+        msg = "No version strings found. Version+ currently detects pyproject.toml, Cargo.toml, package.json, setup.py, Chart.yaml, and Python __version__ values."
+        raise ConfigurationError(msg)
 
     version_counts = Counter(found_versions.values())
     if len(version_counts) > 1:
-        details = ", ".join(
-            "{}={}".format(path, version) for path, version in sorted(found_versions.items())
-        )
-        raise ConfigurationError(
-            "Found version files with different versions ({}). Make them agree and run `version init` again.".format(
-                details
-            )
-        )
+        details = ", ".join(f"{path}={version}" for path, version in sorted(found_versions.items()))
+        msg = f"Found version files with different versions ({details}). Make them agree and run `version init` again."
+        raise ConfigurationError(msg)
 
     return regexps, version_files
 
 
-def initialize_project(options: dict) -> Path:
+def initialize_project(options: Mapping[str, Any]) -> Path:
     """Discover version files and write a conservative .version.yml."""
-    project_dir = Path(options.get("--project_dir") or os.getcwd()).resolve()
+    project_dir = Path(options.get("--project_dir") or Path.cwd()).resolve()
     if not project_dir.is_dir():
-        raise ConfigurationError("Project directory {} not found".format(project_dir))
+        msg = f"Project directory {project_dir} not found"
+        raise ConfigurationError(msg)
 
     config_option = options.get("--config_file")
     config_path = Path(config_option).resolve() if config_option else project_dir / ".version.yml"
     if config_path.exists() and not options.get("--force"):
-        raise ConfigurationError(
-            "Configuration {} already exists; use --force to replace it".format(config_path)
-        )
+        msg = f"Configuration {config_path} already exists; use --force to replace it"
+        raise ConfigurationError(msg)
 
     regexps, version_files = discover_version_files(project_dir)
     config = {

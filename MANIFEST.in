@@ -1,6 +1,3 @@
-include requirements.txt
-include README.md
-include LICENSE
-include pyproject.toml
+include stdeb.cfg
 recursive-include tests *.py
 global-exclude __pycache__ *.py[cod]

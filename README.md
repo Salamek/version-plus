@@ -1,6 +1,6 @@
 # Version+
 
-[![Python tests](https://github.com/Salamek/version/actions/workflows/python-test.yml/badge.svg)](https://github.com/Salamek/version/actions/workflows/python-test.yml)
+[![Python tests](https://github.com/Salamek/version-plus/actions/workflows/python-test.yml/badge.svg)](https://github.com/Salamek/version-plus/actions/workflows/python-test.yml)
 
 The `+` / `++` / `+++` release tool. Version+ keeps version strings in sync and can commit, tag, and push a release—all with one short command.
 
@@ -43,7 +43,7 @@ It is intentionally Git-focused and configuration-driven. There is no required c
 
 ## Installation
 
-Install Version+ as an isolated command-line tool:
+Version+ requires Python 3.10 or newer and Git. Install it as an isolated command-line tool:
 
 ```console
 $ uv tool install version-plus
@@ -60,7 +60,7 @@ The distribution is named `version-plus`; the command remains the pleasantly sho
 To install the latest development version directly from GitHub:
 
 ```console
-$ uv tool install git+https://github.com/Salamek/version.git
+$ uv tool install git+https://github.com/Salamek/version-plus.git
 ```
 
 You can also install it from the project package repositories.
@@ -233,19 +233,21 @@ $ version changelog generate 1.2.3 1.3.0 --dry
 
 ## Development
 
-Run the tests with:
+In a virtual environment, install an editable checkout and run Ruff, strict mypy, and pytest:
 
 ```console
-$ python -m pip install . pytest
-$ python -m pytest
+$ python -m pip install -e ".[dev,test]"
+$ ./code-check.sh
 ```
 
-Build distributable packages with:
+Build the source distribution and wheel:
 
 ```console
-$ python -m pip install build
 $ python -m build
 ```
+
+Package metadata lives in `pyproject.toml`. Setuptools reads the version from
+`version/__init__.py`. The Debian build uses `setup.py` only to invoke `stdeb`.
 
 ## Mirrors
 

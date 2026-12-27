@@ -1,4 +1,0 @@
-packaging
-docopt
-pyyaml
-gitpython

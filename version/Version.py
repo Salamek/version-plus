@@ -1,14 +1,17 @@
-import os
-import yaml
-import re
 import glob
 import logging
+import re
+from collections.abc import Callable, Iterator, Mapping
 from importlib import import_module
-from typing import List
+from pathlib import Path
+from typing import Any
+
+import yaml
 from git import Git, InvalidGitRepositoryError, Repo
 from git.remote import PushInfo
-from version.exception import ConfigurationError, ProjectVersionError
+
 from version.enums.CommitTypeEnum import CommitTypeEnum
+from version.exception import ConfigurationError, ProjectVersionError
 from version.StrictVersion import StrictVersion
 
 
@@ -16,18 +19,18 @@ class Version:
     """
     Version class
     """
-    VERSION_CONF_NAME = '.version.yml'
+
+    VERSION_CONF_NAME = ".version.yml"
     log = logging.getLogger(__name__)
 
-    _regexps = {}
-    _imported_modules = {}
-
-    def __init__(self, options):
+    def __init__(self, options: Mapping[str, Any]) -> None:
         """
         Constructor
-        :param options: options passed by user 
+        :param options: options passed by user
         """
         self._options = options
+        self._regexps: dict[str, re.Pattern[str]] = {}
+        self._imported_modules: dict[str, Callable[..., Any]] = {}
         self._project_dir = self._resolve_project_dir()
         self._config_file = self._resolve_config_file()
         self._config = self._load_config()
@@ -40,232 +43,200 @@ class Version:
         try:
             self.repo = Repo(self._project_dir)
         except InvalidGitRepositoryError as error:
-            raise ConfigurationError(
-                'Project directory {} is not a Git repository; run `git init` first'.format(self._project_dir)
-            ) from error
+            msg = f"Project directory {self._project_dir} is not a Git repository; run `git init` first"
+            raise ConfigurationError(msg) from error
         self.git = Git(self._project_dir)
 
     def compile_regexps(self) -> None:
         """
         Precompile regexps
-        :return: 
+        :return:
         """
-        for name, regexp in self._config['REGEXPS'].items():
+        for name, regexp in self._config["REGEXPS"].items():
             self._regexps[name] = re.compile(regexp, re.MULTILINE)
 
     def import_modules(self) -> None:
         to_import = []
-        commit_parser = self._config.get('GIT', {}).get('COMMIT_PARSER')
+        commit_parser = self._config.get("GIT", {}).get("COMMIT_PARSER")
         if commit_parser:
             to_import.append(commit_parser)
 
-        change_logs = self._config.get('CHANGE_LOGS', {}).items()
-        for change_log_file, change_log_config in change_logs:
-            to_import.append(change_log_config.get('generator'))
+        to_import.extend(config["generator"] for config in self._config.get("CHANGE_LOGS", {}).values())
 
         for package_module in to_import:
             self._imported_modules[package_module] = self._import_and_return_package_module_class(package_module)
 
     @staticmethod
-    def validate_config(config_dict: dict) -> None:
+    def validate_config(config_dict: dict[str, Any]) -> None:
         """
         Validate configuration
         :param config_dict: dict containing configuration
-        :return: 
+        :return:
         """
-        if 'VERSION_FILES' not in config_dict:
-            raise ConfigurationError('Required config section VERSION_FILES not found in config')
+        if "VERSION_FILES" not in config_dict:
+            msg = "Required config section VERSION_FILES not found in config"
+            raise ConfigurationError(msg)
 
-        if not len(config_dict['VERSION_FILES']):
-            raise ConfigurationError('Required config section VERSION_FILES is empty')
+        if not len(config_dict["VERSION_FILES"]):
+            msg = "Required config section VERSION_FILES is empty"
+            raise ConfigurationError(msg)
 
-        if not len(config_dict['REGEXPS']):
-            raise ConfigurationError('Required config section REGEXPS is empty')
+        if not len(config_dict["REGEXPS"]):
+            msg = "Required config section REGEXPS is empty"
+            raise ConfigurationError(msg)
 
-        if config_dict.get('CHANGE_LOGS'):
-            if type(config_dict.get('CHANGE_LOGS')) != dict:
-                raise ConfigurationError('CHANGE_LOGS must be a dictionary')
+        if config_dict.get("CHANGE_LOGS"):
+            if not isinstance(config_dict["CHANGE_LOGS"], dict):
+                msg = "CHANGE_LOGS must be a dictionary"
+                raise ConfigurationError(msg)
 
-            for change_log_file, change_log_config in config_dict.get('CHANGE_LOGS').items():
-                if 'generator' not in change_log_config:
-                    raise ConfigurationError('generator is required in CHANGE_LOGS item')
+            for change_log_config in config_dict["CHANGE_LOGS"].values():
+                if "generator" not in change_log_config:
+                    msg = "generator is required in CHANGE_LOGS item"
+                    raise ConfigurationError(msg)
 
-            if not config_dict.get('GIT', {}).get('COMMIT_PARSER'):
-                raise ConfigurationError('GIT.COMMIT_PARSER is not specified and it si needed for CHANGE_LOGS generator')
+            if not config_dict.get("GIT", {}).get("COMMIT_PARSER"):
+                msg = "GIT.COMMIT_PARSER is not specified and it si needed for CHANGE_LOGS generator"
+                raise ConfigurationError(msg)
 
         # Check if all files have valid regexp names
-        for file, regexp_name in config_dict['VERSION_FILES'].items():
-            if regexp_name not in config_dict['REGEXPS']:
-                raise ConfigurationError('Regexp name {} not found for file {}'.format(regexp_name, file))
+        for file, regexp_name in config_dict["VERSION_FILES"].items():
+            if regexp_name not in config_dict["REGEXPS"]:
+                msg = f"Regexp name {regexp_name} not found for file {file}"
+                raise ConfigurationError(msg)
 
     def get_project_dir(self) -> str:
         """
         Return project dir
-        :return: 
+        :return:
         """
         return self._project_dir
 
-    def _import_and_return_package_module_class(self, package_module: str):
-        if ':' in package_module:
-            package, package_class = package_module.split(':')
+    def _import_and_return_package_module_class(self, package_module: str) -> Callable[..., Any]:
+        if ":" in package_module:
+            package, package_class = package_module.split(":")
         else:
             package = package_module
-            package_class = package_module.split('.')[-1]
+            package_class = package_module.rsplit(".", maxsplit=1)[-1]
 
         imported_package = import_module(package)
-        return getattr(imported_package, package_class)
+        module_class: Callable[..., Any] = getattr(imported_package, package_class)
+        return module_class
 
     def _resolve_project_dir(self) -> str:
         """
         Finds project dir by option in configuration or by passed parameter
-        :return: 
+        :return:
         """
-        if self._options['--project_dir']:
-            project_dir = os.path.realpath(self._options['--project_dir'])
-            if not os.path.isdir(project_dir):
-                raise ConfigurationError('Project DIR {} resolved to {} not found'.format(
-                    self._options['--project_dir'],
-                    project_dir
-                ))
-        else:
-            project_dir = os.getcwd()
-
-        return project_dir
+        selected = self._options["--project_dir"]
+        project_dir = Path(selected).resolve() if selected else Path.cwd()
+        if not project_dir.is_dir():
+            msg = f"Project DIR {selected} resolved to {project_dir} not found"
+            raise ConfigurationError(msg)
+        return str(project_dir)
 
     def get_config_file(self) -> str:
         """
         Return config file
-        :return: 
+        :return:
         """
         return self._config_file
 
     def _resolve_config_file(self) -> str:
         """
         Find config file in default location (project root) or by passed argument
-        :return: 
+        :return:
         """
-        if self._options['--config_file']:
-            config_file = os.path.realpath(self._options['--config_file'])
-            if not os.path.isfile(config_file):
-                raise ConfigurationError('Project config file {} resolved to {} not found'.format(
-                    self._options['--config_file'],
-                    config_file
-                ))
-        else:
-            config_file = os.path.join(self.get_project_dir(), self.VERSION_CONF_NAME)
-            if not os.path.isfile(config_file):
-                raise ConfigurationError('Project config file not found'.format(
-                    config_file
-                ))
+        selected = self._options["--config_file"]
+        config_file = Path(selected).resolve() if selected else Path(self._project_dir) / self.VERSION_CONF_NAME
+        if not config_file.is_file():
+            msg = f"Project config file {selected} resolved to {config_file} not found" if selected else "Project config file not found"
+            raise ConfigurationError(msg)
+        return str(config_file)
 
-        return config_file
-
-    def get_config(self) -> dict:
-        """
-        Return config
-        :return: 
-        """
+    def get_config(self) -> dict[str, Any]:
         return self._config
 
-    def _load_config(self) -> dict:
-        """
-        Load config from file into private variable
-        :return: 
-        """
-        with open(self.get_config_file(), 'rb') as config_file_handle:
-            config = yaml.load(config_file_handle, Loader=yaml.SafeLoader)
+    def _load_config(self) -> dict[str, Any]:
+        config = yaml.safe_load(Path(self.get_config_file()).read_bytes())
+        if not isinstance(config, dict):
+            msg = "Project configuration must be a dictionary"
+            raise ConfigurationError(msg)
 
-            # Default options
-            config['GIT'] = config.get('GIT', {})
-            config['GIT']['AUTO_COMMIT'] = config['GIT'].get('AUTO_COMMIT', True)
-            config['GIT']['AUTO_TAG'] = config['GIT'].get('AUTO_TAG', True)
-            config['GIT']['AUTO_PUSH'] = config['GIT'].get('AUTO_PUSH', True)
-            config['GIT']['COMMIT_MESSAGE'] = config['GIT'].get('COMMIT_MESSAGE', 'New version {version}')
-
-            return config
+        git_config = config.setdefault("GIT", {})
+        git_config.setdefault("AUTO_COMMIT", True)
+        git_config.setdefault("AUTO_TAG", True)
+        git_config.setdefault("AUTO_PUSH", True)
+        git_config.setdefault("COMMIT_MESSAGE", "New version {version}")
+        return config
 
     def find_changelog(self) -> None:
-        if self._config.get('CHANGE_LOGS'):
-            for change_log_file, change_log_generator in self._config.get('CHANGE_LOGS').items():
+        if self._config.get("CHANGE_LOGS"):
+            for change_log_file, change_log_generator in self._config["CHANGE_LOGS"].items():
                 print(change_log_file)
                 print(change_log_generator)
 
+    def _version_files(self) -> Iterator[tuple[Path, str]]:
+        for path, regexp_name in self._config["VERSION_FILES"].items():
+            pattern = Path(self._project_dir) / path
+            # Keep support for absolute globs and glob's handling of hidden files.
+            for found in glob.iglob(str(pattern), recursive=True):  # noqa: PTH207
+                yield Path(found), regexp_name
+
+    @staticmethod
+    def _matched_version(match: re.Match[str]) -> str:
+        groups = match.groupdict()
+        if "version" in groups:
+            return match.group("version")
+
+        version = f"{groups['major']}.{groups['minor']}.{groups.get('patch') or '0'}"
+        if groups.get("prerelease") and groups.get("prerelease_num"):
+            version += groups["prerelease"][0] + groups["prerelease_num"]
+        return version
+
     def find_version(self) -> StrictVersion:
-        """
-        Find project current version and check for mismatch
-        :return: StrictVersion
-        """
-        versions = {}
-        for path, regexp_name in self._config['VERSION_FILES'].items():
-            full_path = os.path.join(self._project_dir, path)
-            version_regexp = self._regexps[regexp_name]
-            glob_result = glob.iglob(full_path, recursive=True)
-            if not glob_result:
-                self.log.warning('No files found for path {}'.format(full_path))
-            for found_path in glob_result:
-                with open(found_path) as found_path_handle:
-                    # lets find if it contains regexp
-                    version_match = version_regexp.search(found_path_handle.read())
-                    if not version_match:
-                        self.log.warning('No version match for file {} with regexp named "{}"'.format(found_path, regexp_name))
-                    else:
-                        try:
-                            # Lets try full version group
-                            vstring = version_match.group('version')
-                        except IndexError:
-                            # Lets try parted version match
-                            (major, minor) = version_match.group('major', 'minor')
+        """Find the current project version and check for mismatches."""
+        versions: dict[Path, StrictVersion] = {}
+        for path, regexp_name in self._version_files():
+            if path in versions:
+                continue
+            match = self._regexps[regexp_name].search(path.read_text())
+            if not match:
+                self.log.warning('No version match for file %s with regexp named "%s"', path, regexp_name)
+                continue
 
-                            try:
-                                version = tuple(map(int, [major, minor, version_match.group('patch') or 0]))
-                            except IndexError:
-                                version = tuple(map(int, [major, minor])) + (0,)
+            raw_version = self._matched_version(match)
+            parsed_version = StrictVersion(raw_version)
+            versions[path] = parsed_version
+            display = raw_version if raw_version == str(parsed_version) else f"{raw_version} (corrected to {parsed_version})"
+            self.log.info("Found version file %s with version %s", path, display)
 
-                            try:
-                                prerelease = (version_match.group('prerelease')[0], int(version_match.group('prerelease_num')))
-                            except IndexError:
-                                prerelease = None
-
-                            # Build valid version string
-                            vstring = '.'.join(map(str, version))
-
-                            if prerelease:
-                                vstring = vstring + prerelease[0] + str(prerelease[1])
-
-                        if found_path not in versions:
-                            parsed_version = StrictVersion(vstring)
-                            corrected_version = str(parsed_version)
-                            versions[found_path] = parsed_version
-                            self.log.info('Found version file {} with version {}'.format(
-                                found_path,
-                                vstring if vstring == corrected_version else '{} (corrected to {})'.format(vstring, corrected_version)
-                            ))
-
-        if not len(versions):
-            raise ProjectVersionError('No version files found!')
+        if not versions:
+            msg = "No version files found!"
+            raise ProjectVersionError(msg)
 
         # Make sure that all found versions match
         versions_values = list(versions.values())
         if not all(x == versions_values[0] for x in versions_values):
             for file_path, unique_version in versions.items():
-                self.log.error('File {} have different version than others {}'.format(file_path, unique_version))
+                self.log.error("File %s has a different version: %s", file_path, unique_version)
 
             raise ProjectVersionError
 
         return next(iter(versions.values()))
 
-    def generate_change_log(self, version: StrictVersion, from_version: StrictVersion = None, dry: bool = False) -> List[str]:
+    def generate_change_log(self, version: StrictVersion, from_version: StrictVersion | None = None, dry: bool = False) -> list[str]:  # noqa: FBT001, FBT002 - preserve positional dry
         files = []
-        if self._config.get('CHANGE_LOGS'):
-            commit_parser_module = self._config.get('GIT', {}).get('COMMIT_PARSER')
+        if self._config.get("CHANGE_LOGS"):
+            commit_parser_module = self._config["GIT"]["COMMIT_PARSER"]
 
-            for change_log_file, change_log_generator_info in self._config.get('CHANGE_LOGS').items():
-                message_types = change_log_generator_info.get('types')
-                change_log_generator = self._imported_modules[change_log_generator_info.get('generator')](
+            for change_log_file, change_log_generator_info in self._config["CHANGE_LOGS"].items():
+                message_types = change_log_generator_info.get("types")
+                change_log_generator = self._imported_modules[change_log_generator_info["generator"]](
                     self.git,
                     change_log_file,
                     [CommitTypeEnum(mt) for mt in message_types] if message_types else [CommitTypeEnum.FEAT, CommitTypeEnum.FIX],
-                    **change_log_generator_info.get('arguments', {})
+                    **change_log_generator_info.get("arguments", {}),
                 )
 
                 if not from_version:
@@ -276,82 +247,58 @@ class Version:
 
                 parsed_versions = commit_parser.get_parsed_versions()
                 if dry:
-                    print('New changelog ({}):'.format(change_log_file))
-                    print(change_log_generator.generate(parsed_versions, True))
+                    print(f"New changelog ({change_log_file}):")
+                    print(change_log_generator.generate(parsed_versions, True))  # noqa: FBT003 - positional plugin API
                 else:
                     change_log_generator.generate(parsed_versions)
                     files.append(change_log_file)
 
         return files
 
-    def mark_version_files(self, version: StrictVersion, dry: bool = False) -> List[str]:
+    def mark_version_files(self, version: StrictVersion, dry: bool = False) -> list[str]:  # noqa: FBT001, FBT002 - preserve positional dry
         """
         Mark version files with specified version
         :param version: version to set
         :param dry: is dry run ?
         :return: list
         """
-        processed_files = []
+
+        def replace_function(match: re.Match[str]) -> str:
+            groups = match.groupdict()
+            if "version" in groups:
+                replacements = {"version": str(version)}
+            else:
+                replacements = {
+                    "major": str(version.major),
+                    "minor": str(version.minor),
+                    "patch": str(version.micro),
+                    "prerelease": version.pre[0] if version.pre else "",
+                    "prerelease_num": str(version.pre[1]) if version.pre else "",
+                }
+
+            # Replace only captured spans, right to left so earlier offsets stay valid.
+            result = match.group()
+            for name, value in reversed(replacements.items()):
+                if groups.get(name) is not None:
+                    start, end = match.span(name)
+                    result = result[: start - match.start()] + value + result[end - match.start() :]
+            return result
+
+        processed_files: set[Path] = set()
         modified_files = []
-        for path, regexp_name in self._config['VERSION_FILES'].items():
-            full_path = os.path.join(self._project_dir, path)
-            version_regexp = self._regexps[regexp_name]
-            glob_result = glob.iglob(full_path, recursive=True)
-            if not glob_result:
-                self.log.warning('No files found for path {}'.format(full_path))
-            for found_path in glob_result:
-                if found_path not in processed_files:
-                    with open(found_path, 'r') as found_path_handle_read:
-                        # lets find if it contains regexp
-                        if dry:
-                            if not version_regexp.search(found_path_handle_read.read()):
-                                self.log.warning('No version match for file {}'.format(found_path))
-                            else:
-                                self.log.info('DRY RUN: I would modify {} to {}'.format(found_path, version))
-                            modified_data_to_write = None
-                        else:
-                            def replace_function(m):
-                                full_match = m.group(0)
-                                replaces = []
-                                try:
-                                    # Lets try full version group
-                                    replaces.append([m.group('version'), str(version)])
-                                except IndexError:
-                                    # Lets try parted version match
-                                    replaces.append([m.group('major'), str(version.major)])
-                                    replaces.append([m.group('minor'), str(version.minor)])
-                                    try:
-                                        replaces.append([m.group('patch'), str(version.micro)])
-                                    except IndexError:
-                                        pass
-
-                                    try:
-                                        if version.is_prerelease:
-                                            replaces.append([m.group('prerelease'), str(version.pre[0])])
-                                            replaces.append([m.group('prerelease_num'), str(version.pre[1])])
-                                        else:
-                                            replaces.append([m.group('prerelease'), ''])
-                                            replaces.append([m.group('prerelease_num'), ''])
-                                    except IndexError:
-                                        pass
-
-                                search_after = 0
-                                for needle, replacement in replaces:
-                                    index = full_match.find(needle, search_after)
-                                    if index > -1:
-                                        search_after = index + len(replacement)
-                                        keep_part = full_match[:index]
-                                        replace_part = full_match[index:]
-                                        full_match = keep_part + replace_part.replace(needle, replacement, 1)
-
-                                return full_match
-                            modified_data_to_write = version_regexp.sub(replace_function, found_path_handle_read.read())
-                    if modified_data_to_write:
-                        with open(found_path, 'w') as found_path_handle_write:
-                            found_path_handle_write.write(modified_data_to_write)
-                            modified_files.append(found_path)
-                            # Append to processed list to prevent multiple file changes
-                    processed_files.append(found_path)
+        for path, regexp_name in self._version_files():
+            if path in processed_files:
+                continue
+            processed_files.add(path)
+            regexp = self._regexps[regexp_name]
+            content = path.read_text()
+            if not regexp.search(content):
+                self.log.warning("No version match for file %s", path)
+            elif dry:
+                self.log.info("DRY RUN: I would modify %s to %s", path, version)
+            else:
+                path.write_text(regexp.sub(replace_function, content))
+                modified_files.append(str(path))
 
         return modified_files
 
@@ -361,15 +308,16 @@ class Version:
         :param version: version to put into commit message
         :return: str
         """
-        return self._config['GIT']['COMMIT_MESSAGE'].format(version=version)
+        template: str = self._config["GIT"]["COMMIT_MESSAGE"]
+        return template.format(version=version)
 
-    def get_uncommited_modified_files(self) -> List[str]:
+    def get_uncommited_modified_files(self) -> list[str]:
         """
         Return uncommited modified files
         :return: list
         """
 
-        return self.git.ls_files('-m').splitlines()
+        return str(self.git.ls_files("-m")).splitlines()
 
     def mark(self) -> None:
         """
@@ -378,101 +326,97 @@ class Version:
         """
         # Check if we have all files commited
         uncommited_modified_files = self.get_uncommited_modified_files()
-        if len(uncommited_modified_files) and not self._options['--force']:
-            self.log.error('There are modified files that are not commited! {}'.format(uncommited_modified_files))
+        if len(uncommited_modified_files) and not self._options["--force"]:
+            self.log.error("There are uncommitted changes: %s", uncommited_modified_files)
             return
 
         current_version = self.find_version()
 
-        if self._options['<version>'].startswith('+'):
+        if self._options["<version>"].startswith("+"):
             modifier = {
-                1: 'advance_patch',
-                2: 'advance_minor',
-                3: 'advance_major',
-            }.get(self._options['<version>'].count('+'))
+                1: "advance_patch",
+                2: "advance_minor",
+                3: "advance_major",
+            }.get(self._options["<version>"].count("+"))
 
             if not modifier:
                 self.log.error('Wrong number of "+"')
                 return
             by = 1
-            found_by = re.match(r'^\+{1,3}(\d+)$', self._options['<version>'])
+            found_by = re.match(r"^\+{1,3}(\d+)$", self._options["<version>"])
             if found_by:
                 by = int(found_by.group(1))
 
             set_version = getattr(current_version, modifier)(by)
         else:
             try:
-                set_version = StrictVersion(self._options['<version>'])
+                set_version = StrictVersion(self._options["<version>"])
             except ValueError:
-                self.log.error('Invalid version string {}'.format(self._options['<version>']))
+                self.log.error("Invalid version string %s", self._options["<version>"])  # noqa: TRY400 - user input error
                 return
 
-        if current_version >= set_version and not self._options['--force']:
-            self.log.error('Current version is >= to new version ({} >= {}), use --force to override this check'.format(
-                current_version,
-                set_version
-            ))
+        if current_version >= set_version and not self._options["--force"]:
+            self.log.error("Current version is >= to new version (%s >= %s), use --force to override this check", current_version, set_version)
             return
 
-        print('Change version form {} to {} ?'.format(current_version, set_version))
-        if self._options['--dry']:
-            self.log.warning('THIS IS DRY RUN, NOTHING WILL BE CHANGED')
-        if self._config['GIT']['AUTO_COMMIT']:
-            print('GIT.AUTO_COMMIT is ENABLED')
-        if self._config['GIT']['AUTO_TAG']:
-            print('GIT.AUTO_TAG is ENABLED')
-        if self._config['GIT']['AUTO_PUSH']:
-            print('GIT.AUTO_PUSH is ENABLED')
-        print('GIT.COMMIT_MESSAGE will be "{}"'.format(
-            self.build_commit_message(set_version)
-        ))
+        print(f"Change version from {current_version} to {set_version} ?")
+        if self._options["--dry"]:
+            self.log.warning("THIS IS DRY RUN, NOTHING WILL BE CHANGED")
+        if self._config["GIT"]["AUTO_COMMIT"]:
+            print("GIT.AUTO_COMMIT is ENABLED")
+        if self._config["GIT"]["AUTO_TAG"]:
+            print("GIT.AUTO_TAG is ENABLED")
+        if self._config["GIT"]["AUTO_PUSH"]:
+            print("GIT.AUTO_PUSH is ENABLED")
+        print(f'GIT.COMMIT_MESSAGE will be "{self.build_commit_message(set_version)}"')
 
-        if self._options['--all_yes'] or self._options['--dry']:
-            self.log.debug('Auto YES')
+        if self._options["--all_yes"] or self._options["--dry"]:
+            self.log.debug("Auto YES")
         else:
-            ok = input('(y/n) [y]') or 'y'
-            if ok.strip() == 'n':
-                print('Maybe next time... BYE!')
+            ok = input("(y/n) [y]") or "y"
+            if ok.strip() == "n":
+                print("Maybe next time... BYE!")
                 return
-        modified_version_files = self.mark_version_files(set_version, dry=self._options['--dry'])
-        modified_change_log_files = self.generate_change_log(set_version, dry=self._options['--dry'])
+        modified_version_files = self.mark_version_files(set_version, dry=self._options["--dry"])
+        modified_change_log_files = self.generate_change_log(set_version, dry=self._options["--dry"])
         modified_files = modified_version_files + modified_change_log_files
-        self.log.debug('Modified files: {}'.format(modified_files))
-        self.log.info('{} files has been modified to contain version string {}'.format(len(modified_version_files), set_version))
-        self.log.info('{} files has been modified to contain change log for {}'.format(len(modified_change_log_files), set_version))
+        self.log.debug("Modified files: %s", modified_files)
+        self.log.info("%d version files and %d changelog files modified for %s", len(modified_version_files), len(modified_change_log_files), set_version)
 
-        # first add all modified files
+        if not self._options["--dry"]:
+            self._release(set_version, modified_files)
 
-        if self._config['GIT']['AUTO_COMMIT'] and not self._options['--dry']:
+    def _release(self, version: StrictVersion, modified_files: list[str]) -> None:
+        git_config = self._config["GIT"]
+        if git_config["AUTO_COMMIT"]:
             self.repo.index.add(modified_files)
+            self.repo.index.commit(self.build_commit_message(version))
+            self.log.info("%d files committed", len(modified_files))
 
-            self.repo.index.commit(self.build_commit_message(set_version))
-            self.log.info('{} files has been commited'.format(len(modified_files)))
+        if git_config["AUTO_TAG"]:
+            self.repo.create_tag(str(version), message=self.build_commit_message(version))
+            self.log.info("Tag %s has been created", version)
 
-        if self._config['GIT']['AUTO_TAG'] and not self._options['--dry']:
-            self.repo.create_tag(str(set_version), message=self.build_commit_message(set_version))
-            self.log.info('Tag {} has been created'.format(set_version))
+        auto_push = git_config["AUTO_PUSH"]
+        remote_name = "origin" if auto_push is True else auto_push
+        if not isinstance(remote_name, str):
+            return
 
-        if self._config['GIT']['AUTO_PUSH'] is True  and not self._options['--dry']:
-            result = self.repo.remotes.origin.push().pop()
-            if not result.flags & PushInfo.ERROR:
-                self.log.info('Changes has been pushed to origin')
-                self.repo.remotes.origin.push(str(set_version))
-                self.log.info('Tag has been pushed to origin')
-        elif isinstance(self._config['GIT']['AUTO_PUSH'], str) and not self._options['--dry']:
-            origin = getattr(self.repo.remotes, self._config['GIT']['AUTO_PUSH'])
-            if not origin.exists():
-                raise ConfigurationError('Push origin {} not found'.format(self._config['GIT']['AUTO_PUSH']))
+        try:
+            remote = self.repo.remote(remote_name)
+        except ValueError as error:
+            msg = f"Push origin {remote_name} not found"
+            raise ConfigurationError(msg) from error
 
-            result = origin.push()
-            if not result.flags & PushInfo.ERROR:
-                self.log.info('Changes has been pushed to {}'.format(self._config['GIT']['AUTO_PUSH']))
-                origin.push(str(set_version))
-                self.log.info('Tag has been pushed to {}'.format(self._config['GIT']['AUTO_PUSH']))
+        results = remote.push()
+        if results and not any(result.flags & PushInfo.ERROR for result in results):
+            self.log.info("Changes pushed to %s", remote_name)
+            remote.push(str(version))
+            self.log.info("Tag pushed to %s", remote_name)
 
     def status(self) -> None:
         """
         Print version status
-        :return: 
+        :return:
         """
-        print('Current version is {}'.format(self.find_version()))
+        print(f"Current version is {self.find_version()}")

@@ -1,25 +1,27 @@
 import logging
+from typing import ClassVar
 
 
 class ColoredFormatter(logging.Formatter):
     """
     ColoredFormatter for logging
     """
-    LEVEL_MAP = {logging.FATAL: 'F', logging.ERROR: 'E', logging.WARN: 'W', logging.INFO: 'I', logging.DEBUG: 'D'}
+
+    LEVEL_MAP: ClassVar[dict[int, str]] = {logging.FATAL: "F", logging.ERROR: "E", logging.WARNING: "W", logging.INFO: "I", logging.DEBUG: "D"}
     BLACK, RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN, WHITE = range(8)
-    COLORS = {
-        'WARNING': YELLOW,
-        'INFO': WHITE,
-        'DEBUG': BLUE,
-        'CRITICAL': YELLOW,
-        'ERROR': RED,
-        'OK': GREEN
+    COLORS: ClassVar[dict[str, int]] = {
+        "WARNING": YELLOW,
+        "INFO": WHITE,
+        "DEBUG": BLUE,
+        "CRITICAL": YELLOW,
+        "ERROR": RED,
+        "OK": GREEN,
     }
     RESET_SEQ = "\033[0m"
     COLOR_SEQ = "\033[1;%dm"
     BOLD_SEQ = "\033[1m"
 
-    def __init__(self, fmt: str, datefmt: str, use_color: bool=True) -> None:
+    def __init__(self, fmt: str, datefmt: str, use_color: bool = True) -> None:  # noqa: FBT001, FBT002 - preserve positional use_color
         """
         Constructor
         :param fmt: Message format

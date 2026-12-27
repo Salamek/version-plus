@@ -1,5 +1,5 @@
+from collections.abc import Generator
 
-from typing import Generator
 from version.commit_parser.models import ParsedVersion
 
 

@@ -1,6 +1,87 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "version-plus"
+dynamic = ["version"]
+description = "The + / ++ / +++ release tool for multi-file projects"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0"
+authors = [{name = "Adam Schubert", email = "adam.schubert@sg1-game.net"}]
+keywords = ["release", "release-automation", "semantic-versioning", "semver", "version", "version-bump"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: Implementation :: PyPy",
+    "Topic :: Software Development",
+]
+dependencies = [
+    "packaging>=26.0",
+    "docopt",
+    "PyYAML",
+    "GitPython",
+]
+
+[project.optional-dependencies]
+dev = ["build", "twine", "ruff", "mypy", "types-PyYAML", "types-docopt"]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/Salamek/version-plus"
+Source = "https://github.com/Salamek/version-plus"
+Issues = "https://github.com/Salamek/version-plus/issues"
+
+[project.scripts]
+version = "version.__main__:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "version.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["version", "version.*"]
+namespaces = false
+
+[tool.ruff]
+line-length = 200
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = ["N999", "D", "CPY001", "ICN001"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 20
+
+[tool.ruff.lint.pylint]
+allow-magic-value-types = ["int", "str"]
+max-args = 9
+max-branches = 16
+max-returns = 10
+
+[tool.ruff.lint.per-file-ignores]
+"version/bin/version.py" = ["T201"]
+"version/Version.py" = ["T201"]
+"version/change_log/WhatIsNew.py" = ["T201"]
+"tests/*" = ["S101"]
+"tests/test_strict_version.py" = ["SLF001"]
+
+[tool.mypy]
+files = ["version", "tests"]
+python_version = "3.10"
+ignore_missing_imports = true
+strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
