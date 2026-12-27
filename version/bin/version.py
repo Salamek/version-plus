@@ -102,7 +102,7 @@ def main() -> None:
                 else:
                     from_version = StrictVersion(options['<from_version>'])
 
-                version.generate_change_log(to_version, from_version=from_version)
+                version.generate_change_log(to_version, from_version=from_version, dry=options['--dry'])
 
         elif not options['<version>'] or options['status']:
             version.status()
