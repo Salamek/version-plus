@@ -1,3 +1,13 @@
+version-plus (1.8.0) unstable; urgency=medium
+
+  * Fixes
+    * Version
+      * 6774711 Set project name
+    * 
+      * d4b38c0 honor --dry when generating changelogs
+
+ -- Adam Schubert <adam.schubert@sg1-game.net>  Sun, 27 Dec 2026 20:43:36 +0000
+
 None (1.7.1) unstable; urgency=medium
 
   * Features
