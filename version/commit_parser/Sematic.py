@@ -19,7 +19,7 @@ class Sematic(ICommitParser):
 
         self.from_version = from_version
         self.to_version = to_version
-        self.regex = re.compile(r"^(\S{7})\s+(feat|fix|chore|refactor|docs|style|test)(?:\((\S+?)\):|:)\s+(.+)$", re.MULTILINE)
+        self.regex = re.compile(r"(feat|fix|chore|refactor|docs|style|test)(?:\((\S+?)\):|:)\s+(.+)")
 
     def get_first_commit_hash(self) -> str:
         return str(self.git.rev_list(["--max-parents=0", "HEAD"]))
@@ -55,9 +55,11 @@ class Sematic(ICommitParser):
 
         tags_ranges = self.get_tags_ranges(self.from_version, self.to_version)
 
+        # Ask for the revision and subject without decorations from log.decorate.
+        log_format = "--format=%h %s"
         for from_version_str, to_version_str in tags_ranges:
             try:
-                log = self.git.log([f"{from_version_str}...{to_version_str}", "--oneline"])
+                log = self.git.log([f"{from_version_str}...{to_version_str}", log_format])
             except exc.GitCommandError as e:
                 self.log.warning("Failed to fetch normal commit range, starting from first one: %s", e)
                 # we failed with specified from_version, lets check if from version is first commit and if not, lets try again or fail now
@@ -65,16 +67,19 @@ class Sematic(ICommitParser):
                 if first_commit == from_version_str:
                     raise
 
-                log = self.git.log([f"{first_commit}...{to_version_str}", "--oneline"])
+                log = self.git.log([f"{first_commit}...{to_version_str}", log_format])
             commit_types = change_log.setdefault(to_version_str, {})
-            for revision, commit_type, group, description in self.regex.findall(log):
-                groups = commit_types.setdefault(CommitTypeEnum(commit_type), {})
+            for line in log.splitlines():
+                # Git chooses the abbreviation length for each revision.
+                revision, _, subject = line.partition(" ")
+                match = self.regex.fullmatch(subject)
+                if match:
+                    kind, group, description = match.groups("")
+                    commit_type = CommitTypeEnum(kind)
+                else:
+                    commit_type, group, description = CommitTypeEnum.CHORE, "Info", subject
+                groups = commit_types.setdefault(commit_type, {})
                 groups.setdefault(group, []).append(ParsedCommit(revision, description))
-
-            # Keep unclassified commits in the Info group.
-            rest_log = self.regex.sub("", log)
-            info = commit_types.setdefault(CommitTypeEnum.CHORE, {}).setdefault("Info", [])
-            info.extend(ParsedCommit(line[:7], line[8:]) for line in rest_log.splitlines())
 
         for to_version_str, commit_types in change_log.items():
             parsed_commit_types = []
