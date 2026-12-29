@@ -1,3 +1,14 @@
+version-plus (1.8.1) unstable; urgency=medium
+
+  * Fixes
+    * Version
+      * 5181766 check staged changes before making a release
+  * Features
+    * CI
+      * 38a7d58 Release to pypi on tag
+
+ -- Adam Schubert <adam.schubert@sg1-game.net>  Tue, 29 Dec 2026 11:05:33 +0000
+
 version-plus (1.8.0) unstable; urgency=medium
 
   * Fixes
