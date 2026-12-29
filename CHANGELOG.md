@@ -1,3 +1,11 @@
+version-plus (1.8.2) unstable; urgency=medium
+
+  * Fixes
+    * 
+      * 7a7ba16 resolve changelog paths relative to the selected project Closes #5
+
+ -- Adam Schubert <adam.schubert@sg1-game.net>  Tue, 29 Dec 2026 17:47:06 +0000
+
 version-plus (1.8.1) unstable; urgency=medium
 
   * Fixes
