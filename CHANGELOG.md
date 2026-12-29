@@ -1,3 +1,11 @@
+version-plus (1.8.3) unstable; urgency=medium
+
+  * Fixes
+    * 
+      * 17bc642 parse changelog subjects independently of Git's log display settings
+
+ -- Adam Schubert <adam.schubert@sg1-game.net>  Tue, 29 Dec 2026 21:04:43 +0000
+
 version-plus (1.8.2) unstable; urgency=medium
 
   * Fixes

@@ -1,5 +1,5 @@
 pkgname=version
-pkgver=1.8.2
+pkgver=1.8.3
 pkgdesc="The + / ++ / +++ release tool for multi-file projects"
 pkgrel=1
 arch=('any')
