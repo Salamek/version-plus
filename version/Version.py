@@ -105,7 +105,7 @@ class Version:
                 msg = f"Regexp name {regexp_name} not found for file {file}"
                 raise ConfigurationError(msg)
 
-    def get_project_dir(self) -> str:
+    def get_project_dir(self) -> Path:
         """
         Return project dir
         :return:
@@ -123,7 +123,7 @@ class Version:
         module_class: Callable[..., Any] = getattr(imported_package, package_class)
         return module_class
 
-    def _resolve_project_dir(self) -> str:
+    def _resolve_project_dir(self) -> Path:
         """
         Finds project dir by option in configuration or by passed parameter
         :return:
@@ -133,32 +133,32 @@ class Version:
         if not project_dir.is_dir():
             msg = f"Project DIR {selected} resolved to {project_dir} not found"
             raise ConfigurationError(msg)
-        return str(project_dir)
+        return project_dir
 
-    def get_config_file(self) -> str:
+    def get_config_file(self) -> Path:
         """
         Return config file
         :return:
         """
         return self._config_file
 
-    def _resolve_config_file(self) -> str:
+    def _resolve_config_file(self) -> Path:
         """
         Find config file in default location (project root) or by passed argument
         :return:
         """
         selected = self._options["--config_file"]
-        config_file = Path(selected).resolve() if selected else Path(self._project_dir) / self.VERSION_CONF_NAME
+        config_file = Path(selected).resolve() if selected else self._project_dir / self.VERSION_CONF_NAME
         if not config_file.is_file():
             msg = f"Project config file {selected} resolved to {config_file} not found" if selected else "Project config file not found"
             raise ConfigurationError(msg)
-        return str(config_file)
+        return config_file
 
     def get_config(self) -> dict[str, Any]:
         return self._config
 
     def _load_config(self) -> dict[str, Any]:
-        config = yaml.safe_load(Path(self.get_config_file()).read_bytes())
+        config = yaml.safe_load(self.get_config_file().read_bytes())
         if not isinstance(config, dict):
             msg = "Project configuration must be a dictionary"
             raise ConfigurationError(msg)
@@ -178,7 +178,7 @@ class Version:
 
     def _version_files(self) -> Iterator[tuple[Path, str]]:
         for path, regexp_name in self._config["VERSION_FILES"].items():
-            pattern = Path(self._project_dir) / path
+            pattern = self._project_dir / path
             # Keep support for absolute globs and glob's handling of hidden files.
             for found in glob.iglob(str(pattern), recursive=True):  # noqa: PTH207
                 yield Path(found), regexp_name
@@ -225,16 +225,17 @@ class Version:
 
         return next(iter(versions.values()))
 
-    def generate_change_log(self, version: StrictVersion, from_version: StrictVersion | None = None, dry: bool = False) -> list[str]:  # noqa: FBT001, FBT002 - preserve positional dry
+    def generate_change_log(self, version: StrictVersion, from_version: StrictVersion | None = None, dry: bool = False) -> list[Path]:  # noqa: FBT001, FBT002 - preserve positional dry
         files = []
         if self._config.get("CHANGE_LOGS"):
             commit_parser_module = self._config["GIT"]["COMMIT_PARSER"]
 
             for change_log_file, change_log_generator_info in self._config["CHANGE_LOGS"].items():
+                change_log_path = self._project_dir / change_log_file
                 message_types = change_log_generator_info.get("types")
                 change_log_generator = self._imported_modules[change_log_generator_info["generator"]](
                     self.git,
-                    change_log_file,
+                    change_log_path,
                     [CommitTypeEnum(mt) for mt in message_types] if message_types else [CommitTypeEnum.FEAT, CommitTypeEnum.FIX],
                     **change_log_generator_info.get("arguments", {}),
                 )
@@ -251,11 +252,11 @@ class Version:
                     print(change_log_generator.generate(parsed_versions, True))  # noqa: FBT003 - positional plugin API
                 else:
                     change_log_generator.generate(parsed_versions)
-                    files.append(change_log_file)
+                    files.append(change_log_path)
 
         return files
 
-    def mark_version_files(self, version: StrictVersion, dry: bool = False) -> list[str]:  # noqa: FBT001, FBT002 - preserve positional dry
+    def mark_version_files(self, version: StrictVersion, dry: bool = False) -> list[Path]:  # noqa: FBT001, FBT002 - preserve positional dry
         """
         Mark version files with specified version
         :param version: version to set
@@ -298,7 +299,7 @@ class Version:
                 self.log.info("DRY RUN: I would modify %s to %s", path, version)
             else:
                 path.write_text(regexp.sub(replace_function, content))
-                modified_files.append(str(path))
+                modified_files.append(path)
 
         return modified_files
 
@@ -385,7 +386,7 @@ class Version:
         if not self._options["--dry"]:
             self._release(set_version, modified_files)
 
-    def _release(self, version: StrictVersion, modified_files: list[str]) -> None:
+    def _release(self, version: StrictVersion, modified_files: list[Path]) -> None:
         git_config = self._config["GIT"]
         if git_config["AUTO_COMMIT"]:
             self.repo.index.add(modified_files)

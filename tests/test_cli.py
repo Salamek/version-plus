@@ -49,7 +49,64 @@ def test_project_dir_resolves_to_selected_directory(tmp_path: Path) -> None:
 
     version = Version(make_options(project_dir, "+"))
 
-    assert Path(version.get_project_dir()) == project_dir
+    assert version.get_project_dir() == project_dir
+    assert version.get_config_file() == project_dir / ".version.yml"
+
+
+@pytest.mark.parametrize(
+    ("generator", "filename", "header"),
+    [
+        ("WhatIsNew", "NEWS.md", "# What is new in version 1.2.3 ?"),
+        ("Debian", "debian/changelog", "example (1.2.3) unstable; urgency=medium"),
+    ],
+)
+def test_release_uses_selected_projects_changelog(tmp_path: Path, generator: str, filename: str, header: str) -> None:
+    project = tmp_path / "project"
+    repo = Repo.init(project)
+    with repo.config_writer() as config:
+        config.set_value("user", "name", "Version Test")
+        config.set_value("user", "email", "test@example.org")
+        config.set_value("core", "abbrev", 7)
+    arguments = {"project_name": "example"} if generator == "Debian" else {}
+    settings = {
+        "GIT": {"AUTO_PUSH": False, "COMMIT_PARSER": "version.commit_parser.Sematic"},
+        "REGEXPS": {"full": "(?P<version>.+)"},
+        "VERSION_FILES": {"VERSION": "full"},
+        "CHANGE_LOGS": {filename: {"generator": f"version.change_log.{generator}", "arguments": arguments}},
+    }
+    (project / ".version.yml").write_text(yaml.safe_dump(settings), encoding="utf-8")
+    (project / "VERSION").write_text("1.2.3\n", encoding="utf-8")
+    news = project / filename
+    news.parent.mkdir(exist_ok=True)
+    previous = f"{header}\nPrevious release\n"
+    news.write_text(previous, encoding="utf-8")
+    repo.index.add([".version.yml", "VERSION", filename])
+    repo.index.commit("Initial release")
+    repo.create_tag("1.2.3")
+    repo.index.commit("feat: Export reports")
+
+    caller_news = tmp_path / filename
+    caller_news.parent.mkdir(exist_ok=True)
+    original = b"Unrelated notes"
+    caller_news.write_bytes(original)
+
+    args = ("+", "-p", "project")
+    preview = run_cli(tmp_path, *args, "--dry")
+    assert preview.returncode == 0, preview.stdout + preview.stderr
+    assert "Export reports" in preview.stdout
+    assert header not in preview.stdout
+    assert news.read_text(encoding="utf-8") == previous
+    assert caller_news.read_bytes() == original
+
+    result = run_cli(tmp_path, *args, "--all_yes")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert caller_news.read_bytes() == original
+    content = news.read_text(encoding="utf-8")
+    assert "1.2.4" in content
+    assert "Export reports" in content
+    assert content.count(header) == 1
+    assert content.endswith(previous)
+    assert repo.git.show(f"1.2.4:{filename}") == content.rstrip("\n")
 
 
 def test_dry_run_is_non_interactive_and_does_not_modify_files(tmp_path: Path) -> None:

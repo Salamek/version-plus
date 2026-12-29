@@ -6,10 +6,10 @@ from version.StrictVersion import StrictVersion
 
 
 class IChangeLog:
-    change_log_file: str
+    change_log_file: Path
 
     def _prepend(self, new_content: str) -> None:
-        path = Path(self.change_log_file)
+        path = self.change_log_file
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             original_content = path.read_text()

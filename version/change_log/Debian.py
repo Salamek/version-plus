@@ -14,7 +14,7 @@ from version.StrictVersion import StrictVersion
 
 class Debian(IChangeLog):
     def __init__(
-        self, git: Git, change_log_file: str, message_types: list[CommitTypeEnum] | None = None, project_name: str | None = None, stability: str | None = None, urgency: str | None = None,
+        self, git: Git, change_log_file: Path, message_types: list[CommitTypeEnum] | None = None, project_name: str | None = None, stability: str | None = None, urgency: str | None = None,
     ) -> None:
         self.last_version_regex = re.compile(
             r"\((?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)\)\s+(?P<stability>\S+);\s+urgency=(?P<urgency>\S+)",
@@ -54,7 +54,7 @@ class Debian(IChangeLog):
 
     def get_last_version(self) -> StrictVersion | None:
         try:
-            with Path(self.change_log_file).open() as f:
+            with self.change_log_file.open() as f:
                 matches = self.last_version_regex.findall(f.read())
                 if not matches:
                     return None

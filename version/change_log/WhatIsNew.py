@@ -14,7 +14,7 @@ class WhatIsNew(IChangeLog):
     def __init__(
         self,
         git: Git,
-        change_log_file: str,
+        change_log_file: Path,
         message_types: list[CommitTypeEnum] | None = None,
     ) -> None:
         self.last_version_regex = re.compile(
@@ -37,7 +37,7 @@ class WhatIsNew(IChangeLog):
     def get_last_version(self) -> StrictVersion | None:
         # We will get last version from changelog
         try:
-            with Path(self.change_log_file).open() as f:
+            with self.change_log_file.open() as f:
                 matches = self.last_version_regex.findall(f.read())
                 if not matches:
                     return None

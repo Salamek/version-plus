@@ -226,6 +226,8 @@ Each regular expression must expose either:
 
 Changelog generation is optional. When configured, Version+ parses Git commits between releases and passes them to the selected generator.
 
+Relative paths in `CHANGE_LOGS` are resolved from the project directory, just like `VERSION_FILES`. For example, with `version + -p project`, a configured `NEWS.md` refers to `project/NEWS.md`.
+
 ```console
 $ version changelog info
 $ version changelog generate 1.2.3 1.3.0 --dry
