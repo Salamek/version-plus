@@ -312,12 +312,11 @@ class Version:
         return template.format(version=version)
 
     def get_uncommited_modified_files(self) -> list[str]:
-        """
-        Return uncommited modified files
-        :return: list
-        """
-
-        return str(self.git.ls_files("-m")).splitlines()
+        """Return tracked paths with staged or unstaged changes."""
+        # Porcelain v1 prefixes each path with two status codes and a space.
+        # Disable rename detection so each NUL-delimited record has one path.
+        status = str(self.git.status("--porcelain=v1", "--untracked-files=no", "--no-renames", "-z"))
+        return [entry[3:] for entry in status.split("\0") if entry]
 
     def mark(self) -> None:
         """

@@ -3,6 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 from git import Repo
 
@@ -74,6 +75,42 @@ VERSION_FILES:
 
     assert version_file.read_text(encoding="utf-8") == original
     assert not list(Repo(project_dir).tags)
+
+
+@pytest.mark.parametrize("change", ["unstaged", "staged", "staged-and-reverted"])
+def test_release_leaves_uncommitted_changes_alone(tmp_path: Path, change: str) -> None:
+    repo = Repo.init(tmp_path)
+    with repo.config_writer() as config:
+        config.set_value("user", "name", "Version Test")
+        config.set_value("user", "email", "test@example.org")
+    (tmp_path / ".version.yml").write_text(
+        "GIT:\n  AUTO_PUSH: false\nREGEXPS:\n  full: '(?P<version>.+)'\nVERSION_FILES:\n  VERSION: full\n",
+        encoding="utf-8",
+    )
+    version_file = tmp_path / "VERSION"
+    version_file.write_text("1.2.3", encoding="utf-8")
+    notes = tmp_path / "notes.txt"
+    notes.write_text("original", encoding="utf-8")
+    repo.index.add([".version.yml", "VERSION", "notes.txt"])
+    initial = repo.index.commit("Initial release")
+
+    notes.write_text("work in progress", encoding="utf-8")
+    if change != "unstaged":
+        repo.index.add(["notes.txt"])
+    if change == "staged-and-reverted":
+        notes.write_text("original", encoding="utf-8")
+    staged = repo.git.diff("--cached")
+    unstaged = repo.git.diff()
+
+    result = run_cli(tmp_path, "+", "--all_yes")
+
+    assert "There are uncommitted changes" in result.stdout
+    assert "notes.txt" in result.stdout
+    assert repo.head.commit == initial
+    assert not list(repo.tags)
+    assert version_file.read_text(encoding="utf-8") == "1.2.3"
+    assert repo.git.diff("--cached") == staged
+    assert repo.git.diff() == unstaged
 
 
 def test_release_updates_files_changelog_and_local_remote(tmp_path: Path) -> None:
