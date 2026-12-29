@@ -106,7 +106,7 @@ def test_release_uses_selected_projects_changelog(tmp_path: Path, generator: str
     assert "Export reports" in content
     assert content.count(header) == 1
     assert content.endswith(previous)
-    assert repo.git.show(f"1.2.4:{filename}") == content.rstrip("\n")
+    assert (repo.commit("1.2.4").tree / filename).data_stream.read() == news.read_bytes()
 
 
 def test_dry_run_is_non_interactive_and_does_not_modify_files(tmp_path: Path) -> None:
@@ -356,7 +356,7 @@ CHANGE_LOGS:
         with repo.config_writer() as writer:
             writer.set_value("user", "name", "Test Author")
             writer.set_value("user", "email", "author@example.com")
-            writer.set_value("core", "abbrev", 7)
+            writer.set_value("core", "abbrev", 12)
         for tag, message in [("1.2.3", "Initial release"), ("1.3.0", "feat: Export reports")]:
             (tmp_path / "sample.py").write_text(f'__version__ = "{tag}"\n', encoding="utf-8")
             repo.index.add(["sample.py"])
