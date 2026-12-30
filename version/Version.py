@@ -411,8 +411,9 @@ class Version:
         results = remote.push()
         if results and not any(result.flags & PushInfo.ERROR for result in results):
             self.log.info("Changes pushed to %s", remote_name)
-            remote.push(str(version))
-            self.log.info("Tag pushed to %s", remote_name)
+            if git_config["AUTO_TAG"]:
+                remote.push(str(version))
+                self.log.info("Tag pushed to %s", remote_name)
 
     def status(self) -> None:
         """
