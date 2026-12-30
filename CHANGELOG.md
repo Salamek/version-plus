@@ -1,3 +1,11 @@
+version-plus (1.8.4) unstable; urgency=medium
+
+  * Fixes
+    * 
+      * 3f48a80 skip the tag push when AUTO_TAG is disabled
+
+ -- Adam Schubert <adam.schubert@sg1-game.net>  Wed, 30 Dec 2026 09:49:21 +0000
+
 version-plus (1.8.3) unstable; urgency=medium
 
   * Fixes
