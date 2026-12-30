@@ -225,6 +225,38 @@ CHANGE_LOGS:
     assert remote.commit(repo.active_branch.name) == repo.head.commit
 
 
+@pytest.mark.parametrize("existing_tag", [False, True])
+def test_auto_push_without_auto_tag_only_pushes_the_branch(tmp_path: Path, *, existing_tag: bool) -> None:
+    project = tmp_path / "project"
+    repo = Repo.init(project)
+    with repo.config_writer() as config:
+        config.set_value("user", "name", "Version Test")
+        config.set_value("user", "email", "test@example.org")
+        config.set_value("push", "default", "current")
+    remote = Repo.init(tmp_path / "remote.git", bare=True)
+    repo.create_remote("origin", str(tmp_path / "remote.git"))
+    (project / ".version.yml").write_text(
+        "GIT:\n  AUTO_TAG: false\n  AUTO_PUSH: true\nREGEXPS:\n  full: '(?P<version>.+)'\nVERSION_FILES:\n  VERSION: full\n",
+        encoding="utf-8",
+    )
+    (project / "VERSION").write_text("1.2.3", encoding="utf-8")
+    repo.index.add([".version.yml", "VERSION"])
+    initial = repo.index.commit("Initial release")
+    if existing_tag:
+        repo.create_tag("1.2.4")
+
+    result = run_cli(project, "+", "--all_yes")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert repo.head.commit != initial
+    assert remote.commit(repo.active_branch.name) == repo.head.commit
+    assert not remote.tags
+    if existing_tag:
+        assert repo.commit("1.2.4") == initial
+    else:
+        assert not repo.tags
+
+
 def run_cli(project_dir: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(Path(__file__).parent.parent)
