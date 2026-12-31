@@ -13,6 +13,7 @@ from git.remote import PushInfo
 from version.enums.CommitTypeEnum import CommitTypeEnum
 from version.exception import ConfigurationError, ProjectVersionError
 from version.StrictVersion import StrictVersion
+from version.version_file import PackageVersion, match_version_file
 
 
 class Version:
@@ -184,7 +185,9 @@ class Version:
                 yield Path(found), regexp_name
 
     @staticmethod
-    def _matched_version(match: re.Match[str]) -> str:
+    def _matched_version(match: re.Match[str] | PackageVersion) -> str:
+        if isinstance(match, PackageVersion):
+            return match.value
         groups = match.groupdict()
         if "version" in groups:
             return match.group("version")
@@ -200,7 +203,7 @@ class Version:
         for path, regexp_name in self._version_files():
             if path in versions:
                 continue
-            match = self._regexps[regexp_name].search(path.read_text())
+            match = match_version_file(path, regexp_name, self._regexps[regexp_name])
             if not match:
                 self.log.warning('No version match for file %s with regexp named "%s"', path, regexp_name)
                 continue
@@ -291,14 +294,16 @@ class Version:
             if path in processed_files:
                 continue
             processed_files.add(path)
-            regexp = self._regexps[regexp_name]
-            content = path.read_text()
-            if not regexp.search(content):
+            match = match_version_file(path, regexp_name, self._regexps[regexp_name])
+            if not match:
                 self.log.warning("No version match for file %s", path)
             elif dry:
                 self.log.info("DRY RUN: I would modify %s to %s", path, version)
             else:
-                path.write_text(regexp.sub(replace_function, content))
+                if isinstance(match, PackageVersion):
+                    path.write_bytes(match.replace(str(version)).encode("utf-8"))
+                else:
+                    path.write_text(match.re.sub(replace_function, match.string))
                 modified_files.append(path)
 
         return modified_files

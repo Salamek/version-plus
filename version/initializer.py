@@ -10,6 +10,7 @@ from typing import Any, TypedDict
 import yaml
 
 from version.exception import ConfigurationError
+from version.version_file import PACKAGE_JSON_REGEXP, PackageVersion, match_version_file
 
 IGNORED_DIRECTORIES = {
     ".git",
@@ -44,7 +45,7 @@ DETECTORS: dict[str, Detector] = {
     },
     "package-json": {
         "filenames": {"package.json"},
-        "regexp": r"['\"]version['\"]\s*:\s*['\"](?P<version>[^'\"]+)['\"]",
+        "regexp": PACKAGE_JSON_REGEXP,
     },
     "setup-py": {
         "filenames": {"setup.py"},
@@ -84,17 +85,16 @@ def discover_version_files(project_dir: Path) -> tuple[dict[str, str], dict[str,
             continue
         name, detector = detected
         try:
-            contents = path.read_text(encoding="utf-8")
+            match = match_version_file(path, name, re.compile(detector["regexp"], re.MULTILINE), encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        match = re.search(detector["regexp"], contents, re.MULTILINE)
         if not match:
             continue
 
         relative_path = path.relative_to(project_dir).as_posix()
         regexps[name] = detector["regexp"]
         version_files[relative_path] = name
-        found_versions[relative_path] = match.group("version")
+        found_versions[relative_path] = match.value if isinstance(match, PackageVersion) else match.group("version")
 
     if not version_files:
         msg = "No version strings found. Version+ currently detects pyproject.toml, Cargo.toml, package.json, setup.py, Chart.yaml, and Python __version__ values."

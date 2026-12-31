@@ -8,6 +8,9 @@ import yaml
 from git import Repo
 
 from version import __version__
+from version.exception import ConfigurationError, ProjectVersionError
+from version.initializer import initialize_project
+from version.StrictVersion import StrictVersion
 from version.Version import Version
 
 
@@ -319,6 +322,82 @@ version = {attr = "example.__version__"}
     version.mark_version_files(version.find_version().advance_minor())
     assert module.read_text(encoding="utf-8") == '__version__ = "1.3.0"\n'
     assert metadata.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.parametrize(
+    ("template", "current"),
+    [
+        ('{"version":"@","scripts":{"version":"echo original"},"dependencies":{"version":"^0.1.0"}}', "1.2.3"),
+        ('{"scripts":{"version":"echo original"},"other":[{"version":"1.2.3"}],"version":"@"}\n', "1.2.3"),
+        ('{\r\n\t"dependencies": {"version": "9.9.9"},\r\n\t"version" : "@"\r\n}\r\n', "1.2.3"),
+        pytest.param('{"version":"@","other":' + "9" * 4301 + "}", "1.2.3", id="large-integer"),
+        (r'{"note":"a \"version\": \"2.0\" } \\","ver\u0073ion":"@","scripts":{"version":"echo {x}"}}', r"1\u002e2.3"),
+    ],
+)
+def test_package_version_preserves_other_fields_and_formatting(tmp_path: Path, template: str, current: str) -> None:
+    manifest = template.replace("@", current)
+    Repo.init(tmp_path)
+    package = tmp_path / "package.json"
+    package.write_bytes(manifest.encode())
+    (tmp_path / "pyproject.toml").write_text('version = "1.2.3"\n', encoding="utf-8")
+    options = make_options(tmp_path, "+")
+    initialize_project(options)
+
+    version = Version(options)
+    assert version.get_config()["VERSION_FILES"]["package.json"] == "package-json"
+    assert str(version.find_version()) == "1.2.3"
+    new = StrictVersion("1.2.4")
+    assert version.mark_version_files(new, dry=True) == []
+    assert package.read_bytes() == manifest.encode()
+    assert package in version.mark_version_files(new)
+    assert package.read_bytes() == template.replace("@", "1.2.4").encode()
+    assert version.find_version() == new
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        '{"scripts":{"version":"echo original"}}',
+        '{"version":null,"dependencies":{"version":"1.2.3"}}',
+        '{"version":123,"scripts":{"version":"1.2.3"}}',
+        '[{"version":"1.2.3"}]',
+        '{"version":"1.2.3",',
+    ],
+)
+def test_package_requires_top_level_version_string(tmp_path: Path, manifest: str) -> None:
+    Repo.init(tmp_path)
+    package = tmp_path / "package.json"
+    package.write_text(manifest, encoding="utf-8")
+    options = make_options(tmp_path, "+")
+    with pytest.raises(ConfigurationError, match="No version strings found"):
+        initialize_project(options)
+    assert not (tmp_path / ".version.yml").exists()
+
+    package.write_text('{"version":"1.2.3"}', encoding="utf-8")
+    initialize_project(options)
+    package.write_text(manifest, encoding="utf-8")
+    version = Version(options)
+    with pytest.raises(ProjectVersionError, match="No version files found"):
+        version.find_version()
+    assert version.mark_version_files(StrictVersion("1.2.4")) == []
+    assert package.read_text(encoding="utf-8") == manifest
+
+
+def test_existing_package_config_respects_custom_regexp(tmp_path: Path) -> None:
+    Repo.init(tmp_path)
+    package = tmp_path / "package.json"
+    package.write_text('{"dependencies":{"version":"9.9.9"},"version":"1.2.3","build":"2.0.0"}', encoding="utf-8")
+    config = tmp_path / ".version.yml"
+    options = make_options(tmp_path, "+")
+    original = r"['\"]version['\"]\s*:\s*['\"](?P<version>[^'\"]+)['\"]"
+    custom = r'"build":"(?P<version>[^"]+)"'
+    for pattern, current, new in [(original, "1.2.3", "1.2.4"), (custom, "2.0.0", "2.0.1")]:
+        settings = {"REGEXPS": {"package-json": pattern}, "VERSION_FILES": {"package.json": "package-json"}}
+        config.write_text(yaml.safe_dump(settings), encoding="utf-8")
+        version = Version(options)
+        assert str(version.find_version()) == current
+        version.mark_version_files(StrictVersion(new))
+    assert package.read_text(encoding="utf-8") == '{"dependencies":{"version":"9.9.9"},"version":"1.2.4","build":"2.0.1"}'
 
 
 def test_init_does_not_overwrite_configuration_without_force(tmp_path: Path) -> None:
