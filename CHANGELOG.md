@@ -1,3 +1,12 @@
+version-plus (1.9.0) unstable; urgency=medium
+
+  * Features
+    * 
+      * 3ac1ae5 support native Windows and macOS configuration paths
+      * f370123 introduce modular and configurable version file detection
+
+ -- Adam Schubert <adam.schubert@sg1-game.net>  Fri, 01 Jan 2027 23:57:01 +0000
+
 version-plus (1.8.4) unstable; urgency=medium
 
   * Fixes
