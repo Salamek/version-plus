@@ -39,6 +39,7 @@ import sys
 from docopt import docopt
 
 from version import __version__
+from version.ConfigLoader import ConfigLoader
 from version.exception import ConfigurationError, ProjectVersionError
 from version.initializer import initialize_project
 from version.logging.ColoredFormatter import ColoredFormatter
@@ -67,8 +68,9 @@ def main() -> None:
 
     try:
         if options["init"]:
-            config_path = initialize_project(options)
-            print(f"Created {config_path}")
+            config = ConfigLoader.load_config()
+            project_config_path = initialize_project(options, config=config.initializer)
+            print(f"Created {project_config_path}")
             print("Review it, then preview your first release with `version + --dry`.")
             return
 
