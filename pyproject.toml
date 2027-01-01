@@ -32,6 +32,7 @@ dependencies = [
     "docopt",
     "PyYAML",
     "GitPython",
+    "platformdirs>=4",
 ]
 
 [project.optional-dependencies]

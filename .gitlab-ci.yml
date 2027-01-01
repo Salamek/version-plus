@@ -6,7 +6,7 @@ package:debian:
   stage: package
   script:
     - apt-get update -qy
-    - apt-get install -y python3-git python3-stdeb python3-setuptools python3-packaging git python3-docopt python3-yaml dh-python
+    - apt-get install -y python3-git python3-stdeb python3-setuptools python3-packaging python3-platformdirs git python3-docopt python3-yaml dh-python
     - rm -rf "./deb_dist"
     - export DEB_BUILD_OPTIONS=nocheck
     - python3 setup.py --command-packages=stdeb.command bdist_deb
@@ -21,7 +21,7 @@ package:debian:
 package:archlinux:
   stage: package
   script:
-    - pacman -Syu sudo git python-gitpython python-yaml python-docopt python-packaging fakeroot binutils python-setuptools python-build python-installer python-wheel base-devel --noconfirm
+    - pacman -Syu sudo git python-gitpython python-yaml python-docopt python-packaging python-platformdirs fakeroot binutils python-setuptools python-build python-installer python-wheel base-devel --noconfirm
     - useradd -m -G users -s /bin/bash package
     - chown -R package:users archlinux
     - cd archlinux

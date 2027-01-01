@@ -230,11 +230,15 @@ Each regular expression must expose either:
 
 ### Customizing `version init`
 
-Only `version init` reads these optional settings, in order:
+Only `version init` reads these optional settings. It starts with the built-in detectors and ignored directories, then applies the system file followed by the user file.
 
-1. Built-in detectors and ignored directories.
-2. System overrides in `/etc/version-plus/config.yml`.
-3. User overrides in `$XDG_CONFIG_HOME/version-plus/config.yml` (defaults to `~/.config/version-plus/config.yml`).
+| Platform | System | User |
+| --- | --- | --- |
+| Linux | `/etc/version-plus/config.yml` | `~/.config/version-plus/config.yml` |
+| macOS | `/Library/Application Support/version-plus/config.yml` | `~/Library/Application Support/version-plus/config.yml` |
+| Windows | `%PROGRAMDATA%\version-plus\config.yml` | `%APPDATA%\version-plus\config.yml` |
+
+On any platform, setting `XDG_CONFIG_HOME` to an absolute path overrides the user location with `$XDG_CONFIG_HOME/version-plus/config.yml`.
 
 For example, to detect two more filenames, disable Helm detection, and skip generated files:
 

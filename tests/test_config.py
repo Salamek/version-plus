@@ -1,3 +1,5 @@
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,13 +10,24 @@ from version.exception import ConfigurationError
 
 
 @pytest.mark.parametrize("xdg", [None, "", "relative"])
-def test_user_config_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, xdg: str | None) -> None:
-    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
+def test_native_config_paths(monkeypatch: pytest.MonkeyPatch, xdg: str | None) -> None:
     if xdg is None:
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     else:
         monkeypatch.setenv("XDG_CONFIG_HOME", xdg)
-    assert ConfigLoader.default_paths() == (Path("/etc/version-plus/config.yml"), tmp_path / ".config/version-plus/config.yml")
+    if sys.platform == "win32":
+        system, user = Path(os.environ["PROGRAMDATA"]), Path(os.environ["APPDATA"])
+    elif sys.platform == "darwin":
+        system, user = Path("/Library/Application Support"), Path.home() / "Library/Application Support"
+    else:
+        system, user = Path("/etc"), Path.home() / ".config"
+    assert ConfigLoader.default_paths() == (system / "version-plus/config.yml", user / "version-plus/config.yml")
+
+
+def test_absolute_xdg_only_overrides_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    system, _ = ConfigLoader.default_paths()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert ConfigLoader.default_paths() == (system, tmp_path / "version-plus/config.yml")
 
 
 def test_load_config_merges_typed_settings_without_importing_detectors(tmp_path: Path) -> None:

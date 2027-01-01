@@ -12,6 +12,7 @@ depends=(
     'python-docopt'
     'python-gitpython'
     'python-packaging>=26.0'
+    'python-platformdirs>=4'
 )
 
 prepare() {

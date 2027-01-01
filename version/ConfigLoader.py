@@ -1,10 +1,12 @@
 """Load Version+ application settings, independent of project .version.yml files."""
 
 import os
+import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import yaml
+from platformdirs import PlatformDirs
 
 from version.Config import Config, InitializerConfig
 from version.exception import ConfigurationError
@@ -21,10 +23,20 @@ def _module_name(value: object) -> bool:
 class ConfigLoader:
     @staticmethod
     def default_paths() -> tuple[Path, Path]:
-        directory = Path(os.environ.get("XDG_CONFIG_HOME", ""))
-        if not directory.is_absolute():
-            directory = Path.home() / ".config"
-        return Path("/etc/version-plus/config.yml"), directory / "version-plus" / "config.yml"
+        dirs = PlatformDirs("version-plus", appauthor=False, roaming=True)
+        if sys.platform == "win32":
+            system = dirs.site_config_path
+        elif sys.platform == "darwin":
+            system = Path("/Library/Application Support/version-plus")
+        else:
+            system = Path("/etc/version-plus")
+
+        xdg = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+        user = xdg / "version-plus" if xdg.is_absolute() else dirs.user_config_path
+        # Older platformdirs versions accept relative XDG paths. Never load detectors from the working directory.
+        if not user.is_absolute():
+            user = Path.home() / ".config/version-plus"
+        return system / "config.yml", user / "config.yml"
 
     @classmethod
     def load_config(cls, *, paths: Iterable[Path] | None = None) -> Config:
