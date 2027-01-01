@@ -102,6 +102,10 @@ Review it, then preview your first release with `version + --dry`.
 
 Version+ recognizes version fields in `pyproject.toml`, `Cargo.toml`, `package.json`, `setup.py`, and `Chart.yaml`, plus Python `__version__` assignments in conventional version modules. It will stop if the discovered files contain different versions, and it never replaces an existing configuration unless you pass `--force`.
 
+Only `version init` uses file-specific detectors. It checks each generated regex against the current file before writing the configuration. If it can't isolate a single version, it reports the file so you can adjust the layout or write your own rule.
+
+For example, in `package.json`, put the top-level `"version"` on its own line with different indentation from nested keys like `scripts.version`. The generated regex uses that indentation. Review it after reformatting the file. Existing configurations aren't updated automatically.
+
 The generated configuration commits and tags releases but leaves automatic pushing disabled. Review it before your first release:
 
 ```yaml
@@ -121,6 +125,8 @@ VERSION_FILES:
 ```
 
 You can also create this file manually. Only `REGEXPS` and `VERSION_FILES` are required. For backward compatibility, omitted Git actions default to enabled; generated configurations set `AUTO_PUSH` to `false` explicitly.
+
+At release time, Version+ applies the configured regex to **every match**, regardless of filename or rule name. You can intentionally update multiple occurrences with a custom rule.
 
 Check that all configured files agree:
 
@@ -221,6 +227,33 @@ Each regular expression must expose either:
 - `major`, `minor`, and optional `patch`, `prerelease`, and `prerelease_num` named groups.
 
 `VERSION_FILES` maps file paths or recursive glob patterns to regular-expression names.
+
+### Customizing `version init`
+
+Only `version init` reads these optional settings, in order:
+
+1. Built-in detectors and ignored directories.
+2. System overrides in `/etc/version-plus/config.yml`.
+3. User overrides in `$XDG_CONFIG_HOME/version-plus/config.yml` (defaults to `~/.config/version-plus/config.yml`).
+
+For example, to detect two more filenames, disable Helm detection, and skip generated files:
+
+```yaml
+INITIALIZER:
+  DETECTORS:
+    manifest.json: version.initializer.detectors.PackageJson
+    metadata.py: version.initializer.detectors.Python
+    Chart.yaml: null
+  IGNORED_DIRECTORIES:
+    - vendor
+    - generated
+```
+
+Keys are exact filenames, not paths or globs. The last entry for each filename wins. Use `null` to disable a detector. Directory names are additive and apply at any depth.
+
+Each reference is a dotted module name. For example, `my_detectors.CustomXml` loads the `CustomXml` class from `my_detectors/CustomXml.py`. The class must inherit from `IDetector`, accept no constructor arguments, and be importable in the Python environment running Version+. Filenames using the same reference share one instance per `version init` run. Only configure trusted modules: importing a detector runs Python code.
+
+The generated project file contains ordinary regexes, not detector references. Teammates and CI don't need your detectors to run releases. The `-c` option still selects the project file to write; it doesn't select a global settings file.
 
 ## Changelog generation
 
