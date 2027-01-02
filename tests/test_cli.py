@@ -134,6 +134,34 @@ VERSION_FILES:
     assert not list(Repo(project_dir).tags)
 
 
+@pytest.mark.parametrize("target", ["+", "2.0.0"])
+def test_release_rejects_inconsistent_version_files(tmp_path: Path, target: str) -> None:
+    repo = Repo.init(tmp_path)
+    with repo.config_writer() as config:
+        config.set_value("user", "name", "Version Test")
+        config.set_value("user", "email", "test@example.org")
+    settings = {
+        "GIT": {"AUTO_PUSH": False},
+        "REGEXPS": {"full": "(?P<version>.+)"},
+        "VERSION_FILES": {"*.version": "full"},
+    }
+    (tmp_path / ".version.yml").write_text(yaml.safe_dump(settings), encoding="utf-8")
+    versions = {"client.version": "1.2.3", "server.version": "1.2.4"}
+    for filename, value in versions.items():
+        (tmp_path / filename).write_text(value, encoding="utf-8")
+    repo.index.add([".version.yml", *versions])
+    initial = repo.index.commit("Inconsistent versions")
+
+    result = run_cli(tmp_path, target, "--all_yes")
+
+    assert result.returncode == 1
+    for filename, value in versions.items():
+        assert f"{filename} has a different version: {value}" in result.stdout
+    assert repo.head.commit == initial
+    assert not list(repo.tags)
+    assert not repo.is_dirty()
+
+
 @pytest.mark.parametrize("change", ["unstaged", "staged", "staged-and-reverted"])
 def test_release_leaves_uncommitted_changes_alone(tmp_path: Path, change: str) -> None:
     repo = Repo.init(tmp_path)
